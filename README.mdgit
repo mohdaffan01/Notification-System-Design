@@ -1,0 +1,19 @@
+# Notification-System-Design
+initgit
+add
+README.mdgit
+commit
+-m
+first commit
+git
+branch
+-M
+maingit
+remote
+add
+origin
+https://github.com/mohdaffan01/Notification-System-Design.gitgit
+push
+-u
+origin
+main
