@@ -6,7 +6,7 @@ export async function deliverInApp(job: ChannelJob): Promise<void> {
     job.notificationId,
     { isRead: false },
     {returnDocument : 'after'},
-  );
+  );//returnDocument : 'before' -> return the old value of document
 
   if (!updated) {
     throw new Error(
