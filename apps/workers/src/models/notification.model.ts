@@ -3,18 +3,15 @@ import {
   EVENT_TYPES,
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CHANNELS,
+  NOTIFICATION_PRIORITIES,
+  NOTIFICATION_STATUSES,
   type EventType,
   type NotificationCategory,
   type NotificationChannel,
+  type NotificationPriority,
+  type NotificationStatus,
+  type ProviderResponse,
 } from '@notification-system/shared';
-
-export type NotificationStatus =
-  | 'PENDING'
-  | 'RETRYING'
-  | 'SENT'
-  | 'FAILED'
-  | 'DLQ'
-  | 'SKIPPED';
 
 export interface NotificationDocument extends Document {
   eventId: string;
@@ -22,12 +19,13 @@ export interface NotificationDocument extends Document {
   eventType: EventType;
   category: NotificationCategory;
   channel: NotificationChannel;
-  priority: 'HIGH' | 'MEDIUM' | 'LOW';
+  priority: NotificationPriority;
   status: NotificationStatus;
   title: string;
   body: string;
   isRead: boolean;
   retryCount: number;
+  providerResponse?: ProviderResponse;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -53,20 +51,21 @@ const notificationSchema = new Schema<NotificationDocument>(
     },
     priority: {
       type: String,
-      enum: ['HIGH', 'MEDIUM', 'LOW'],
-      default: 'MEDIUM',
+      enum: Object.values(NOTIFICATION_PRIORITIES),
+      default: NOTIFICATION_PRIORITIES.MEDIUM,
       required: true,
     },
     status: {
       type: String,
-      enum: ['PENDING', 'RETRYING', 'SENT', 'FAILED', 'DLQ', 'SKIPPED'],
-      default: 'PENDING',
+      enum: Object.values(NOTIFICATION_STATUSES),
+      default: NOTIFICATION_STATUSES.PENDING,
       required: true,
     },
     title: { type: String, required: true },
     body: { type: String, required: true },
     isRead: { type: Boolean, default: false },
     retryCount: { type: Number, default: 0 },
+    providerResponse: { type: Schema.Types.Mixed },
   },
   {
     collection: 'notifications',

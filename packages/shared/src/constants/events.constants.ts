@@ -2,9 +2,15 @@ export const NOTIFICATION_TOPIC = 'notification-events' as const;
 
 export const KAFKA_TOPICS = {
   EVENTS: 'notification-events',
-  EMAIL: 'notification-email',
-  SMS: 'notification-sms',
-  IN_APP: 'notification-inapp',
+  EMAIL_HIGH: 'notification-email-high',
+  EMAIL_MEDIUM: 'notification-email-medium',
+  EMAIL_LOW: 'notification-email-low',
+  SMS_HIGH: 'notification-sms-high',
+  SMS_MEDIUM: 'notification-sms-medium',
+  SMS_LOW: 'notification-sms-low',
+  IN_APP_HIGH: 'notification-inapp-high',
+  IN_APP_MEDIUM: 'notification-inapp-medium',
+  IN_APP_LOW: 'notification-inapp-low',
   DLQ: 'notification-dlq',
 } as const;
 
@@ -42,3 +48,53 @@ export const EVENT_CATEGORY_MAP: Record<EventType, NotificationCategory> = {
   PASSWORD_RESET: NOTIFICATION_CATEGORIES.TRANSACTIONAL,
   PROMOTIONAL_OFFER: NOTIFICATION_CATEGORIES.PROMOTIONAL,
 };
+
+export const NOTIFICATION_PRIORITIES = {
+  HIGH: 'HIGH',
+  MEDIUM: 'MEDIUM',
+  LOW: 'LOW',
+} as const;
+
+export type NotificationPriority =
+  (typeof NOTIFICATION_PRIORITIES)[keyof typeof NOTIFICATION_PRIORITIES];
+
+export const NOTIFICATION_STATUSES = {
+  PENDING: 'PENDING',
+  PROCESSING: 'PROCESSING',
+  RETRYING: 'RETRYING',
+  SENT: 'SENT',
+  FAILED: 'FAILED',
+  DLQ: 'DLQ',
+  SKIPPED: 'SKIPPED',
+} as const;
+
+export type NotificationStatus =
+  (typeof NOTIFICATION_STATUSES)[keyof typeof NOTIFICATION_STATUSES];
+
+  export const CHANNEL_PRIORITY_TOPICS: Record<
+  NotificationChannel,
+  Record<NotificationPriority, string>
+> = {
+  EMAIL: {
+    HIGH: KAFKA_TOPICS.EMAIL_HIGH,
+    MEDIUM: KAFKA_TOPICS.EMAIL_MEDIUM,
+    LOW: KAFKA_TOPICS.EMAIL_LOW,
+  },
+  SMS: {
+    HIGH: KAFKA_TOPICS.SMS_HIGH,
+    MEDIUM: KAFKA_TOPICS.SMS_MEDIUM,
+    LOW: KAFKA_TOPICS.SMS_LOW,
+  },
+  IN_APP: {
+    HIGH: KAFKA_TOPICS.IN_APP_HIGH,
+    MEDIUM: KAFKA_TOPICS.IN_APP_MEDIUM,
+    LOW: KAFKA_TOPICS.IN_APP_LOW,
+  },
+};
+
+export function getChannelPriorityTopic(
+  channel: NotificationChannel,
+  priority: NotificationPriority,
+): string {
+  return CHANNEL_PRIORITY_TOPICS[channel][priority];
+}

@@ -1,11 +1,22 @@
-import { KAFKA_TOPICS } from '@notification-system/shared';
+import {
+  getChannelPriorityTopic,
+  KAFKA_TOPICS,
+  NOTIFICATION_CHANNELS,
+  NOTIFICATION_PRIORITIES,
+} from '@notification-system/shared';
 import { kafka } from './client.js';
 
-const REQUIRED_TOPICS = [ // we are defining all topics here
+const priorityTopics = Object.values(NOTIFICATION_CHANNELS).flatMap((channel) =>
+  Object.values(NOTIFICATION_PRIORITIES).map((priority) => ({
+    topic: getChannelPriorityTopic(channel, priority),
+    numPartitions: 3,
+    replicationFactor: 1,
+  })),
+);
+
+const REQUIRED_TOPICS = [
   { topic: KAFKA_TOPICS.EVENTS, numPartitions: 3, replicationFactor: 1 },
-  { topic: KAFKA_TOPICS.EMAIL, numPartitions: 3, replicationFactor: 1 },
-  { topic: KAFKA_TOPICS.SMS, numPartitions: 3, replicationFactor: 1 },
-  { topic: KAFKA_TOPICS.IN_APP, numPartitions: 3, replicationFactor: 1 },
+  ...priorityTopics,
   { topic: KAFKA_TOPICS.DLQ, numPartitions: 1, replicationFactor: 1 },
 ];
 

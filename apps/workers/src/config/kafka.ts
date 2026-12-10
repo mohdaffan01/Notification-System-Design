@@ -1,5 +1,10 @@
 import { Kafka, type Consumer } from 'kafkajs';
-import { KAFKA_TOPICS } from '@notification-system/shared';
+import {
+  getChannelPriorityTopic,
+  KAFKA_TOPICS,
+  NOTIFICATION_CHANNELS,
+  NOTIFICATION_PRIORITIES,
+} from '@notification-system/shared';
 import { env } from './env.js';
 
 export const kafka = new Kafka({
@@ -7,10 +12,16 @@ export const kafka = new Kafka({
   brokers: env.kafkaBrokers,
 });
 
+const priorityTopics = Object.values(NOTIFICATION_CHANNELS).flatMap((channel) =>
+  Object.values(NOTIFICATION_PRIORITIES).map((priority) => ({
+    topic: getChannelPriorityTopic(channel, priority),
+    numPartitions: 3,
+    replicationFactor: 1,
+  })),
+);
+
 const CHANNEL_TOPICS = [
-  { topic: KAFKA_TOPICS.EMAIL, numPartitions: 3, replicationFactor: 1 },
-  { topic: KAFKA_TOPICS.SMS, numPartitions: 3, replicationFactor: 1 },
-  { topic: KAFKA_TOPICS.IN_APP, numPartitions: 3, replicationFactor: 1 },
+  ...priorityTopics,
   { topic: KAFKA_TOPICS.DLQ, numPartitions: 1, replicationFactor: 1 },
 ];
 

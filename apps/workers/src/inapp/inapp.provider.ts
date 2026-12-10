@@ -1,7 +1,7 @@
-import type { ChannelJob } from '@notification-system/shared';
+import type { ChannelJob, ProviderResponse } from '@notification-system/shared';
 import { NotificationModel } from '../models/notification.model.js';
 
-export async function deliverInApp(job: ChannelJob): Promise<void> {
+export async function deliverInApp(job: ChannelJob): Promise<ProviderResponse> {
   const updated = await NotificationModel.findByIdAndUpdate(
     job.notificationId,
     { isRead: false },
@@ -17,4 +17,10 @@ export async function deliverInApp(job: ChannelJob): Promise<void> {
   console.log(
     `[In-App Provider] Delivered to userId=${job.userId} title="${job.title}" (isRead=false)`,
   );
+
+  return {
+    provider: 'mongodb-inapp',
+    mode: 'database',
+    messageId: String(updated._id),
+  };
 }

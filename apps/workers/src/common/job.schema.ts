@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CHANNELS,
+  NOTIFICATION_PRIORITIES,
   type ChannelJob,
 } from '@notification-system/shared';
 
@@ -17,6 +18,11 @@ export const channelJobSchema = z.object({
     NOTIFICATION_CHANNELS.EMAIL,
     NOTIFICATION_CHANNELS.SMS,
     NOTIFICATION_CHANNELS.IN_APP,
+  ]),
+  priority: z.enum([
+    NOTIFICATION_PRIORITIES.HIGH,
+    NOTIFICATION_PRIORITIES.MEDIUM,
+    NOTIFICATION_PRIORITIES.LOW,
   ]),
   recipient: z.string().min(1),
   title: z.string().min(1),

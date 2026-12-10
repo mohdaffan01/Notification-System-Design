@@ -1,5 +1,5 @@
 import nodemailer, { type SendMailOptions } from 'nodemailer';
-import type { ChannelJob } from '@notification-system/shared';
+import type { ChannelJob, ProviderResponse } from '@notification-system/shared';
 import { env } from '../config/env.js';
 
 type MailSender = (
@@ -36,7 +36,7 @@ function getMailSender(): MailSender {
   return cachedSender;
 }
 
-export async function sendEmail(job: ChannelJob): Promise<void> {
+export async function sendEmail(job: ChannelJob): Promise<ProviderResponse> {
   const sender = getMailSender();
   const info = await sender({
     from: env.smtpFrom,
@@ -48,4 +48,10 @@ export async function sendEmail(job: ChannelJob): Promise<void> {
   console.log(
     `[Email Provider (${env.emailMode})] Sent to=${job.recipient} subject="${job.title}" messageId=${info.messageId}`,
   );
+
+  return {
+    provider: 'nodemailer',
+    mode: env.emailMode,
+    messageId: info.messageId,
+  };
 }

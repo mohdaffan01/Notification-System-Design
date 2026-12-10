@@ -2,6 +2,7 @@ import type {
   EventType,
   NotificationCategory,
   NotificationChannel,
+  NotificationPriority,
 } from '../constants/events.constants.js';
 
 export interface NotificationEvent<T = Record<string, unknown>> {
@@ -17,8 +18,16 @@ export interface ChannelJob {
   userId: string;
   category: NotificationCategory;
   channel: NotificationChannel;
+  priority: NotificationPriority;
   recipient: string;
   title: string;
   body: string;
   retryCount: number;
+}
+
+export interface ProviderResponse {
+  provider: string;
+  mode?: string;
+  messageId?: string;
+  error?: string;
 }

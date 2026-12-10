@@ -10,9 +10,12 @@ import mongoose from 'mongoose';
 import {
   EVENT_CATEGORY_MAP,
   EVENT_TYPES,
-  KAFKA_TOPICS,
   NOTIFICATION_CATEGORIES,
+  NOTIFICATION_PRIORITIES,
+  NOTIFICATION_STATUSES,
   NOTIFICATION_CHANNELS,
+  getChannelPriorityTopic,
+  type NotificationPriority,
   type ChannelJob,
   type EventType,
   type NotificationCategory,
@@ -27,12 +30,7 @@ import {
   getUserPreferences,
 } from '../services/preference.service.js';
 import type { ValidatedNotificationEvent } from './event.schema.js';
-
-const CHANNEL_TOPIC_MAP: Record<NotificationChannel, string> = {
-  EMAIL: KAFKA_TOPICS.EMAIL,
-  SMS: KAFKA_TOPICS.SMS,
-  IN_APP: KAFKA_TOPICS.IN_APP,
-};
+import { NotificationHistoryModel } from '../models/notification-history.model.js';
 
 function resolveCandidateChannels(
   eventType: EventType,
@@ -66,38 +64,38 @@ function resolveCandidateChannels(
 function buildContent(event: ValidatedNotificationEvent): {
   title: string;
   body: string;
-  priority: 'HIGH' | 'MEDIUM' | 'LOW';
+  priority: NotificationPriority;
 } {
   switch (event.type) {
     case EVENT_TYPES.PASSWORD_RESET:
       return {
         title: 'Password Reset Request',
         body: 'Use the verification link to reset your password.',
-        priority: 'HIGH',
+        priority: NOTIFICATION_PRIORITIES.HIGH,
       };
     case EVENT_TYPES.PAYMENT_SUCCESSFUL:
       return {
         title: 'Payment Successful',
         body: 'Your payment has been confirmed.',
-        priority: 'HIGH',
+        priority: NOTIFICATION_PRIORITIES.HIGH,
       };
     case EVENT_TYPES.ORDER_PLACED:
       return {
         title: 'Order Confirmed',
         body: 'Your order has been placed successfully.',
-        priority: 'MEDIUM',
+        priority: NOTIFICATION_PRIORITIES.MEDIUM,
       };
     case EVENT_TYPES.USER_REGISTERED:
       return {
         title: 'Welcome to NotifyX',
         body: 'Your account has been created successfully.',
-        priority: 'MEDIUM',
+        priority: NOTIFICATION_PRIORITIES.MEDIUM,
       };
     case EVENT_TYPES.PROMOTIONAL_OFFER:
       return {
         title: 'Special Offer Just for You',
         body: 'Check out our latest offers available this week.',
-        priority: 'LOW',
+        priority: NOTIFICATION_PRIORITIES.LOW,
       };
   }
 }
@@ -140,16 +138,25 @@ export async function routeNotificationEvent(
   if (decision.channels.length === 0) {
     const fallbackChannel = candidateChannels[0] ?? NOTIFICATION_CHANNELS.IN_APP;
     try {
-      await NotificationModel.create({
+      const skipped = await NotificationModel.create({
         eventId: event.eventId,
         userId: user._id,
         eventType: event.type,
         category,
         channel: fallbackChannel,
         priority,
-        status: 'SKIPPED',
+        status: NOTIFICATION_STATUSES.SKIPPED,
         title,
         body,
+      });
+
+      await NotificationHistoryModel.create({
+        notificationId: skipped._id,
+        eventId: event.eventId,
+        channel: fallbackChannel,
+        status: NOTIFICATION_STATUSES.SKIPPED,
+        attempt: 0,
+        errorReason: decision.skipReason,
       });
     } catch (error: unknown) {
       if (
@@ -187,9 +194,17 @@ export async function routeNotificationEvent(
         category,
         channel,
         priority,
-        status: 'PENDING',
+        status: NOTIFICATION_STATUSES.PENDING,
         title,
         body,
+      });
+
+      await NotificationHistoryModel.create({
+        notificationId: notification._id,
+        eventId: event.eventId,
+        channel,
+        status: NOTIFICATION_STATUSES.PENDING,
+        attempt: 0,
       });
 
       const job: ChannelJob = {
@@ -198,16 +213,18 @@ export async function routeNotificationEvent(
         userId: String(user._id),
         category,
         channel,
+        priority,
         recipient,
         title,
         body,
         retryCount: 0,
       };
 
-      await publishToTopic(CHANNEL_TOPIC_MAP[channel], String(user._id), job);
+      const targetTopic = getChannelPriorityTopic(channel, priority);
+      await publishToTopic(targetTopic, String(user._id), job);
 
       console.log(
-        `[Router] Routed ${event.type} (${category}, online=${online}) -> ${channel} for user ${String(user._id)}`,
+        `[Router] Routed ${event.type} (${category}, priority=${priority}, online=${online}) -> ${targetTopic} for user ${String(user._id)}`,
       );
     } catch (error: unknown) {
       if (

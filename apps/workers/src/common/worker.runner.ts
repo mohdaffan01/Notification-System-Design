@@ -1,110 +1,261 @@
-import type { ChannelJob, NotificationChannel } from '@notification-system/shared';
+import {
+  getChannelPriorityTopic,
+  NOTIFICATION_PRIORITIES,
+  NOTIFICATION_STATUSES,
+  type ChannelJob,
+  type NotificationChannel,
+  type NotificationPriority,
+  type ProviderResponse,
+} from '@notification-system/shared';
+import type { Consumer } from 'kafkajs';
 import { createKafkaConsumer } from '../config/kafka.js';
+import { NotificationHistoryModel } from '../models/notification-history.model.js';
 import { NotificationModel } from '../models/notification.model.js';
 import { parseChannelJob } from './job.schema.js';
 
 export interface StartChannelWorkerOptions {
   workerName: string;
-  topic: string;
-  groupId: string;
+  groupIdPrefix: string;
   channel: NotificationChannel;
-  deliver: (job: ChannelJob) => Promise<void>;
+  deliver: (job: ChannelJob) => Promise<ProviderResponse>;
 }
 
 export interface WorkerHandle {
   stop: () => Promise<void>;
 }
-/**
- * Starts a Kafka consumer for a specific notification channel (EMAIL, SMS, or IN_APP).
- * Handles payload validation, duplicate prevention, delivery execution, and MongoDB status updates.
- */
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function safePause(consumer: Consumer, topic: string): void {
+  try {
+    consumer.pause([{ topic }]);
+  } catch {
+    // Ignore if partitions are not assigned yet during rebalance
+  }
+}
+
+function safeResume(consumer: Consumer, topic: string): void {
+  try {
+    consumer.resume([{ topic }]);
+  } catch {
+    // Ignore if partitions are not assigned yet during rebalance
+  }
+}
+
 export async function startChannelWorker(
   options: StartChannelWorkerOptions,
 ): Promise<WorkerHandle> {
-  const { workerName, topic, groupId, channel, deliver } = options;
+  const { workerName, groupIdPrefix, channel, deliver } = options;
 
-  // Create and connect a Kafka consumer under the channel's consumer group
-  const consumer = createKafkaConsumer(groupId);
-  await consumer.connect();
-  await consumer.subscribe({ topic, fromBeginning: false });
+  const priorities: NotificationPriority[] = [
+    NOTIFICATION_PRIORITIES.HIGH,
+    NOTIFICATION_PRIORITIES.MEDIUM,
+    NOTIFICATION_PRIORITIES.LOW,
+  ];
 
-  // Continuously consume and process incoming ChannelJob messages
-  await consumer.run({
-    eachMessage: async ({ partition, message }) => {
-      // 1. Ignore empty Kafka messages
-      const rawValue = message.value?.toString() ?? '';
-      if (!rawValue) {
-        console.warn(`[${workerName}] Empty message on ${topic}[${partition}]`);
-        return;
+  const consumers = new Map<
+    NotificationPriority,
+    { consumer: Consumer; topic: string }
+  >();
+
+  let activeHighCount = 0;
+  let activeMediumCount = 0;
+
+  const pauseLowerPriorities = (priority: NotificationPriority): void => {
+    if (priority === NOTIFICATION_PRIORITIES.HIGH) {
+      const med = consumers.get(NOTIFICATION_PRIORITIES.MEDIUM);
+      const low = consumers.get(NOTIFICATION_PRIORITIES.LOW);
+      if (med) safePause(med.consumer, med.topic);
+      if (low) safePause(low.consumer, low.topic);
+    } else if (priority === NOTIFICATION_PRIORITIES.MEDIUM) {
+      const low = consumers.get(NOTIFICATION_PRIORITIES.LOW);
+      if (low) safePause(low.consumer, low.topic);
+    }
+  };
+
+  const resumeLowerPriorities = (priority: NotificationPriority): void => {
+    if (priority === NOTIFICATION_PRIORITIES.HIGH && activeHighCount === 0) {
+      const med = consumers.get(NOTIFICATION_PRIORITIES.MEDIUM);
+      if (med) safeResume(med.consumer, med.topic);
+      if (activeMediumCount === 0) {
+        const low = consumers.get(NOTIFICATION_PRIORITIES.LOW);
+        if (low) safeResume(low.consumer, low.topic);
       }
+    } else if (
+      priority === NOTIFICATION_PRIORITIES.MEDIUM &&
+      activeMediumCount === 0 &&
+      activeHighCount === 0
+    ) {
+      const low = consumers.get(NOTIFICATION_PRIORITIES.LOW);
+      if (low) safeResume(low.consumer, low.topic);
+    }
+  };
 
-      // 2. Parse JSON and validate payload against the ChannelJob Zod schema
-      let job: ChannelJob;
-      try {
-        job = parseChannelJob(rawValue);
-      } catch (error) {
-        console.error(
-          `[${workerName}] Invalid ChannelJob payload on ${topic}[${partition}]:`,
-          error,
+  const waitForHigherPriority = async (
+    priority: NotificationPriority,
+  ): Promise<void> => {
+    if (priority === NOTIFICATION_PRIORITIES.MEDIUM) {
+      while (activeHighCount > 0) {
+        await sleep(50);
+      }
+    } else if (priority === NOTIFICATION_PRIORITIES.LOW) {
+      while (activeHighCount > 0 || activeMediumCount > 0) {
+        await sleep(50);
+      }
+    }
+  };
+
+  const processJob = async (
+    topic: string,
+    partition: number,
+    priority: NotificationPriority,
+    rawValue: string,
+  ): Promise<void> => {
+    let job: ChannelJob;
+    try {
+      job = parseChannelJob(rawValue);
+    } catch (error) {
+      console.error(
+        `[${workerName}:${priority}] Invalid ChannelJob payload on ${topic}[${partition}]:`,
+        error,
+      );
+      return;
+    }
+
+    if (job.channel !== channel) {
+      console.warn(
+        `[${workerName}:${priority}] Channel mismatch: expected ${channel}, got ${job.channel} (eventId=${job.eventId})`,
+      );
+      return;
+    }
+
+    const attempt = job.retryCount + 1;
+
+    try {
+      const existing = await NotificationModel.findById(job.notificationId)
+        .select('status')
+        .lean();
+
+      if (existing?.status === NOTIFICATION_STATUSES.SENT) {
+        console.log(
+          `[${workerName}:${priority}] Already SENT, skipping duplicate (notificationId=${job.notificationId})`,
         );
         return;
       }
 
-      // 3. Guard against messages routed to the wrong channel topic
-      if (job.channel !== channel) {
-        console.warn(
-          `[${workerName}] Channel mismatch: expected ${channel}, got ${job.channel} (eventId=${job.eventId})`,
-        );
-        return;
-      }
+      await NotificationModel.findByIdAndUpdate(job.notificationId, {
+        status: NOTIFICATION_STATUSES.PROCESSING,
+      });
 
-      try {
-        // 4. Idempotency check: skip if this notification was already delivered
-        const existing = await NotificationModel.findById(job.notificationId)
-          .select('status')
-          .lean();
+      await NotificationHistoryModel.create({
+        notificationId: job.notificationId,
+        eventId: job.eventId,
+        channel,
+        status: NOTIFICATION_STATUSES.PROCESSING,
+        attempt,
+      });
 
-        if (existing?.status === 'SENT') {
-          console.log(
-            `[${workerName}] Already SENT, skipping duplicate (notificationId=${job.notificationId})`,
+      const providerResponse = await deliver(job);
+
+      await NotificationModel.findByIdAndUpdate(job.notificationId, {
+        status: NOTIFICATION_STATUSES.SENT,
+        providerResponse,
+      });
+
+      await NotificationHistoryModel.create({
+        notificationId: job.notificationId,
+        eventId: job.eventId,
+        channel,
+        status: NOTIFICATION_STATUSES.SENT,
+        attempt,
+        providerResponse,
+      });
+
+      console.log(
+        `[${workerName}:${priority}] Delivered ${channel} (eventId=${job.eventId}, notificationId=${job.notificationId})`,
+      );
+    } catch (error) {
+      const errorReason =
+        error instanceof Error ? error.message : 'Unknown delivery error';
+      const failedResponse: ProviderResponse = {
+        provider: channel.toLowerCase(),
+        error: errorReason,
+      };
+
+      console.error(
+        `[${workerName}:${priority}] Delivery failed (eventId=${job.eventId}, notificationId=${job.notificationId}):`,
+        error,
+      );
+
+      await NotificationModel.findByIdAndUpdate(job.notificationId, {
+        status: NOTIFICATION_STATUSES.FAILED,
+        providerResponse: failedResponse,
+      });
+
+      await NotificationHistoryModel.create({
+        notificationId: job.notificationId,
+        eventId: job.eventId,
+        channel,
+        status: NOTIFICATION_STATUSES.FAILED,
+        attempt,
+        providerResponse: failedResponse,
+        errorReason,
+      });
+    }
+  };
+
+  for (const priority of priorities) {
+    const topic = getChannelPriorityTopic(channel, priority);
+    const groupId = `${groupIdPrefix}-${priority.toLowerCase()}-group`;
+    const consumer = createKafkaConsumer(groupId);
+
+    consumers.set(priority, { consumer, topic });
+
+    await consumer.connect();
+    await consumer.subscribe({ topic, fromBeginning: false });
+
+    await consumer.run({
+      eachMessage: async ({ partition, message }) => {
+        const rawValue = message.value?.toString() ?? '';
+        if (!rawValue) {
+          console.warn(
+            `[${workerName}:${priority}] Empty message on ${topic}[${partition}]`,
           );
           return;
         }
 
-        // 5. Deliver via the channel-specific provider (Email / SMS / In-App)
-        await deliver(job);
+        await waitForHigherPriority(priority);
 
-        // 6. Mark notification as SENT in MongoDB
-        await NotificationModel.findByIdAndUpdate(job.notificationId, {
-          status: 'SENT',
-        });
+        if (priority === NOTIFICATION_PRIORITIES.HIGH) activeHighCount += 1;
+        if (priority === NOTIFICATION_PRIORITIES.MEDIUM) activeMediumCount += 1;
+        pauseLowerPriorities(priority);
 
-        console.log(
-          `[${workerName}] Delivered ${channel} notification (eventId=${job.eventId}, notificationId=${job.notificationId})`,
-        );
-      } catch (error) {
-        // 7. Mark notification as FAILED on delivery/DB error (caught so consumer keeps running)
-        console.error(
-          `[${workerName}] Delivery failed (eventId=${job.eventId}, notificationId=${job.notificationId}):`,
-          error,
-        );
+        try {
+          await processJob(topic, partition, priority, rawValue);
+        } finally {
+          if (priority === NOTIFICATION_PRIORITIES.HIGH) activeHighCount -= 1;
+          if (priority === NOTIFICATION_PRIORITIES.MEDIUM)
+            activeMediumCount -= 1;
+          resumeLowerPriorities(priority);
+        }
+      },
+    });
 
-        await NotificationModel.findByIdAndUpdate(job.notificationId, {
-          status: 'FAILED',
-        });
-      }
-    },
-  });
+    console.log(
+      `[${workerName}:${priority}] Listening on "${topic}" (groupId="${groupId}")`,
+    );
+  }
 
-  console.log(
-    `[${workerName}] Listening on topic "${topic}" (groupId="${groupId}")`,
-  );
-
-  // Return shutdown handle for graceful disconnect on SIGINT/SIGTERM
   return {
     stop: async (): Promise<void> => {
-      await consumer.disconnect();
-      console.log(`[${workerName}] Consumer disconnected`);
+      await Promise.all(
+        Array.from(consumers.values()).map(async ({ consumer }) => {
+          await consumer.disconnect();
+        }),
+      );
+      console.log(`[${workerName}] All priority consumers disconnected`);
     },
   };
 }
