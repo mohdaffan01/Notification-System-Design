@@ -1,4 +1,4 @@
-# NotifyX — Distributed Notification System
+# Distributed Notification System
 
 <p align="center">
   <strong>An asynchronous, event-driven, multi-channel notification backend built for reliability, priority routing, and horizontal scale.</strong>
@@ -17,7 +17,7 @@
 
 ---
 
-**NotifyX** decouples domain event ingestion from multi-channel notification delivery. Instead of calling SMTP servers or SMS gateways inside synchronous HTTP handlers, client services publish events to an **Express API Gateway**, which validates payloads with **Zod**, streams events into **Apache Kafka**, evaluates user preferences and **Redis** presence state in a dedicated routing service, and dispatches prioritized jobs to isolated **Email**, **SMS**, and **In-App** workers with full delivery tracking in **MongoDB**.
+**Distributed Notification System** decouples domain event ingestion from multi-channel notification delivery. Instead of calling SMTP servers or SMS gateways inside synchronous HTTP handlers, client services publish events to an **Express API Gateway**, which validates payloads with **Zod**, streams events into **Apache Kafka**, evaluates user preferences and **Redis** presence state in a dedicated routing service, and dispatches prioritized jobs to isolated **Email**, **SMS**, and **In-App** workers with full delivery tracking in **MongoDB**.
 
 ---
 
@@ -257,7 +257,7 @@ Configure these in the root `.env` file:
 | `SMTP_PORT`                    | `587`                                           | `workers`                | SMTP port when `EMAIL_MODE=smtp`                          |
 | `SMTP_USER`                    | `""`                                            | `workers`                | SMTP username                                             |
 | `SMTP_PASS`                    | `""`                                            | `workers`                | SMTP password                                             |
-| `SMTP_FROM`                    | `NotifyX <no-reply@notifyx.local>`              | `workers`                | Default sender address                                    |
+| `SMTP_FROM`                    | _(configurable)_                                | `workers`                | Default sender address                                    |
 
 ---
 
@@ -344,7 +344,7 @@ curl http://localhost:3000/api/notifications/stats
 
 ## Kafka Topics & Priority Routing
 
-NotifyX routes events from the ingestion topic into **9 per-channel priority topics** so slow or high-volume `LOW`/`MEDIUM` traffic never blocks urgent transactional alerts:
+The routing service fans out events from the ingestion topic into **9 per-channel priority topics** so slow or high-volume `LOW`/`MEDIUM` traffic never blocks urgent transactional alerts:
 
 | Event Type           | Category        | Priority | Candidate Channels                        |
 | -------------------- | --------------- | -------- | ----------------------------------------- |
