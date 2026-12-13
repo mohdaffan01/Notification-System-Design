@@ -5,13 +5,16 @@ import {
   type ChannelJob,
   type NotificationChannel,
   type NotificationPriority,
+  type NotificationStatus,
   type ProviderResponse,
 } from '@notification-system/shared';
 import type { Consumer } from 'kafkajs';
-import { createKafkaConsumer } from '../config/kafka.js';
+import { env } from '../config/env.js';
+import { createKafkaConsumer, publishToWorkerDlq } from '../config/kafka.js';
 import { NotificationHistoryModel } from '../models/notification-history.model.js';
 import { NotificationModel } from '../models/notification.model.js';
 import { parseChannelJob } from './job.schema.js';
+import { checkUserRateLimit, waitForChannelRateSlot } from './rate-limiter.js';
 
 export interface StartChannelWorkerOptions {
   workerName: string;
@@ -24,8 +27,34 @@ export interface WorkerHandle {
   stop: () => Promise<void>;
 }
 
+const TERMINAL_STATUSES = new Set<NotificationStatus>([
+  NOTIFICATION_STATUSES.SENT,
+  NOTIFICATION_STATUSES.DLQ,
+  NOTIFICATION_STATUSES.SKIPPED,
+]);
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Bound each provider call with a timeout so hanging sockets cannot stall a worker
+async function deliverWithTimeout(
+  deliver: (job: ChannelJob) => Promise<ProviderResponse>,
+  job: ChannelJob,
+  timeoutMs: number,
+): Promise<ProviderResponse> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Delivery timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([deliver(job), timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function safePause(consumer: Consumer, topic: string): void {
@@ -131,78 +160,163 @@ export async function startChannelWorker(
       return;
     }
 
-    const attempt = job.retryCount + 1;
-
     try {
       const existing = await NotificationModel.findById(job.notificationId)
-        .select('status')
+        .select('status retryCount')
         .lean();
 
-      if (existing?.status === NOTIFICATION_STATUSES.SENT) {
+      // Idempotency guard: skip if this notification already reached a terminal state
+      if (existing && TERMINAL_STATUSES.has(existing.status)) {
         console.log(
-          `[${workerName}:${priority}] Already SENT, skipping duplicate (notificationId=${job.notificationId})`,
+          `[${workerName}:${priority}] Already ${existing.status}, skipping duplicate (notificationId=${job.notificationId})`,
         );
         return;
       }
 
-      await NotificationModel.findByIdAndUpdate(job.notificationId, {
-        status: NOTIFICATION_STATUSES.PROCESSING,
-      });
+      // Per-user hourly rate limit (spam protection); HIGH priority alerts bypass
+      const userLimit = await checkUserRateLimit(job.userId, channel, priority);
+      if (!userLimit.allowed) {
+        const skipReason = `User hourly rate limit exceeded (${userLimit.count}/${userLimit.limit} for ${channel})`;
+        const skipResponse: ProviderResponse = {
+          provider: channel.toLowerCase(),
+          error: skipReason,
+        };
 
-      await NotificationHistoryModel.create({
-        notificationId: job.notificationId,
-        eventId: job.eventId,
-        channel,
-        status: NOTIFICATION_STATUSES.PROCESSING,
-        attempt,
-      });
+        await NotificationModel.findByIdAndUpdate(job.notificationId, {
+          status: NOTIFICATION_STATUSES.SKIPPED,
+          providerResponse: skipResponse,
+        });
 
-      const providerResponse = await deliver(job);
+        await NotificationHistoryModel.create({
+          notificationId: job.notificationId,
+          eventId: job.eventId,
+          channel,
+          status: NOTIFICATION_STATUSES.SKIPPED,
+          attempt: 0,
+          providerResponse: skipResponse,
+          errorReason: skipReason,
+        });
 
-      await NotificationModel.findByIdAndUpdate(job.notificationId, {
-        status: NOTIFICATION_STATUSES.SENT,
-        providerResponse,
-      });
+        console.warn(
+          `[${workerName}:${priority}] ${skipReason} (notificationId=${job.notificationId})`,
+        );
+        return;
+      }
 
-      await NotificationHistoryModel.create({
-        notificationId: job.notificationId,
-        eventId: job.eventId,
-        channel,
-        status: NOTIFICATION_STATUSES.SENT,
-        attempt,
-        providerResponse,
-      });
+      let retryCount = existing?.retryCount ?? job.retryCount;
 
-      console.log(
-        `[${workerName}:${priority}] Delivered ${channel} (eventId=${job.eventId}, notificationId=${job.notificationId})`,
-      );
+      while (true) {
+        const attempt = retryCount + 1;
+
+        // Per-channel throughput control (e.g., max 8 emails/sec) before calling provider
+        await waitForChannelRateSlot(channel);
+
+        await NotificationModel.findByIdAndUpdate(job.notificationId, {
+          status: NOTIFICATION_STATUSES.PROCESSING,
+          retryCount,
+        });
+
+        await NotificationHistoryModel.create({
+          notificationId: job.notificationId,
+          eventId: job.eventId,
+          channel,
+          status: NOTIFICATION_STATUSES.PROCESSING,
+          attempt,
+        });
+
+        try {
+          const providerResponse = await deliverWithTimeout(
+            deliver,
+            job,
+            env.deliveryTimeoutMs,
+          );
+
+          await NotificationModel.findByIdAndUpdate(job.notificationId, {
+            status: NOTIFICATION_STATUSES.SENT,
+            retryCount,
+            providerResponse,
+          });
+
+          await NotificationHistoryModel.create({
+            notificationId: job.notificationId,
+            eventId: job.eventId,
+            channel,
+            status: NOTIFICATION_STATUSES.SENT,
+            attempt,
+            providerResponse,
+          });
+
+          console.log(
+            `[${workerName}:${priority}] Delivered ${channel} (eventId=${job.eventId}, notificationId=${job.notificationId}, attempt=${attempt})`,
+          );
+          return;
+        } catch (error) {
+          const errorReason =
+            error instanceof Error ? error.message : 'Unknown delivery error';
+          const failedResponse: ProviderResponse = {
+            provider: channel.toLowerCase(),
+            error: errorReason,
+          };
+
+          if (retryCount < env.maxRetries) {
+            retryCount += 1;
+            // Exponential backoff: 2^retryCount * baseDelayMs (2s -> 4s -> 8s)
+            const backoffMs = Math.pow(2, retryCount) * env.retryBaseDelayMs;
+
+            console.warn(
+              `[${workerName}:${priority}] Attempt ${attempt} failed, retrying (${retryCount}/${env.maxRetries}) in ${backoffMs}ms (notificationId=${job.notificationId}): ${errorReason}`,
+            );
+
+            await NotificationModel.findByIdAndUpdate(job.notificationId, {
+              status: NOTIFICATION_STATUSES.RETRYING,
+              retryCount,
+              providerResponse: failedResponse,
+            });
+
+            await NotificationHistoryModel.create({
+              notificationId: job.notificationId,
+              eventId: job.eventId,
+              channel,
+              status: NOTIFICATION_STATUSES.RETRYING,
+              attempt,
+              providerResponse: failedResponse,
+              errorReason,
+            });
+
+            await sleep(backoffMs);
+            continue;
+          }
+
+          console.error(
+            `[${workerName}:${priority}] Exhausted ${env.maxRetries} retries, moving to DLQ (eventId=${job.eventId}, notificationId=${job.notificationId}):`,
+            error,
+          );
+
+          await NotificationModel.findByIdAndUpdate(job.notificationId, {
+            status: NOTIFICATION_STATUSES.DLQ,
+            retryCount,
+            providerResponse: failedResponse,
+          });
+
+          await NotificationHistoryModel.create({
+            notificationId: job.notificationId,
+            eventId: job.eventId,
+            channel,
+            status: NOTIFICATION_STATUSES.DLQ,
+            attempt,
+            providerResponse: failedResponse,
+            errorReason,
+          });
+
+          await publishToWorkerDlq({ ...job, retryCount }, errorReason);
+          return;
+        }
+      }
     } catch (error) {
-      const errorReason =
-        error instanceof Error ? error.message : 'Unknown delivery error';
-      const failedResponse: ProviderResponse = {
-        provider: channel.toLowerCase(),
-        error: errorReason,
-      };
-
       console.error(
-        `[${workerName}:${priority}] Delivery failed (eventId=${job.eventId}, notificationId=${job.notificationId}):`,
+        `[${workerName}:${priority}] Unexpected runner error (eventId=${job.eventId}, notificationId=${job.notificationId}):`,
         error,
       );
-
-      await NotificationModel.findByIdAndUpdate(job.notificationId, {
-        status: NOTIFICATION_STATUSES.FAILED,
-        providerResponse: failedResponse,
-      });
-
-      await NotificationHistoryModel.create({
-        notificationId: job.notificationId,
-        eventId: job.eventId,
-        channel,
-        status: NOTIFICATION_STATUSES.FAILED,
-        attempt,
-        providerResponse: failedResponse,
-        errorReason,
-      });
     }
   };
 

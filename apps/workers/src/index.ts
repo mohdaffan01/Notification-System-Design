@@ -1,5 +1,10 @@
 import { connectDatabase, disconnectDatabase } from './config/database.js';
-import { ensureChannelTopicsExist } from './config/kafka.js';
+import {
+  connectWorkerProducer,
+  disconnectWorkerProducer,
+  ensureChannelTopicsExist,
+} from './config/kafka.js';
+import { connectRedis, disconnectRedis } from './config/redis.js';
 import type { WorkerHandle } from './common/worker.runner.js';
 import { startEmailWorker } from './email/email.worker.js';
 import { startInAppWorker } from './inapp/inapp.worker.js';
@@ -9,7 +14,9 @@ let activeWorkers: WorkerHandle[] = [];
 
 async function bootstrap(): Promise<void> {
   await connectDatabase();
+  await connectRedis();
   await ensureChannelTopicsExist();
+  await connectWorkerProducer();
 
   activeWorkers = await Promise.all([
     startEmailWorker(),
@@ -23,6 +30,8 @@ async function bootstrap(): Promise<void> {
 async function shutdown(signal: string): Promise<void> {
   console.log(`\nReceived ${signal}. Shutting down channel workers...`);
   await Promise.all(activeWorkers.map((worker) => worker.stop()));
+  await disconnectWorkerProducer();
+  await disconnectRedis();
   await disconnectDatabase();
   process.exit(0);
 }

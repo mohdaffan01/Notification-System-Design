@@ -20,6 +20,8 @@ export const EVENT_TYPES = { //there is no chance for typo
   PAYMENT_SUCCESSFUL: 'PAYMENT_SUCCESSFUL',
   PASSWORD_RESET: 'PASSWORD_RESET',
   PROMOTIONAL_OFFER: 'PROMOTIONAL_OFFER',
+  // Internal scheduler event emitted when a user's digest batch is flushed
+  DIGEST_READY: 'DIGEST_READY',
 } as const; //by the help of as const these values are literal and readonly
 
 export type EventType = (typeof EVENT_TYPES)[keyof typeof EVENT_TYPES];
@@ -47,6 +49,7 @@ export const EVENT_CATEGORY_MAP: Record<EventType, NotificationCategory> = {
   PAYMENT_SUCCESSFUL: NOTIFICATION_CATEGORIES.TRANSACTIONAL,
   PASSWORD_RESET: NOTIFICATION_CATEGORIES.TRANSACTIONAL,
   PROMOTIONAL_OFFER: NOTIFICATION_CATEGORIES.PROMOTIONAL,
+  DIGEST_READY: NOTIFICATION_CATEGORIES.PROMOTIONAL,
 };
 
 export const NOTIFICATION_PRIORITIES = {

@@ -31,3 +31,21 @@ export interface ProviderResponse {
   messageId?: string;
   error?: string;
 }
+
+// Payload published to notification-dlq when a worker exhausts all retries
+export interface WorkerDlqPayload {
+  source: 'worker';
+  job: ChannelJob;
+  errorReason: string;
+  failedAt: string;
+}
+
+// Item pushed to Redis list digest:pending:{userId} for LOW priority batching
+export interface DigestPendingItem {
+  eventId: string;
+  eventType: EventType;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  createdAt: string;
+}

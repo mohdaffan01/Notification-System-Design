@@ -29,6 +29,7 @@ import {
   evaluateSmartChannels,
   getUserPreferences,
 } from '../services/preference.service.js';
+import { pushPendingDigestItem } from '../services/digest.service.js';
 import type { ValidatedNotificationEvent } from './event.schema.js';
 import { NotificationHistoryModel } from '../models/notification-history.model.js';
 
@@ -174,6 +175,29 @@ export async function routeNotificationEvent(
       `[Router] Skipped ${event.type} for user ${String(user._id)}: ${decision.skipReason ?? 'Preference filter'}`,
     );
     return;
+  }
+
+  // Buffer LOW priority alerts into Redis digest when user opted into digest emails
+  if (
+    priority === NOTIFICATION_PRIORITIES.LOW &&
+    preferences.digestEnabled &&
+    preferences.emailEnabled
+  ) {
+    const buffered = await pushPendingDigestItem(String(user._id), {
+      eventId: event.eventId,
+      eventType: event.type,
+      category,
+      title,
+      body,
+      createdAt: event.timestamp,
+    });
+
+    if (buffered) {
+      console.log(
+        `[Router] Buffered ${event.type} into digest:pending:${String(user._id)}`,
+      );
+      return;
+    }
   }
 
   for (const channel of decision.channels) {

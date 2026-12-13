@@ -84,6 +84,18 @@ importers:
       '@notification-system/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      dotenv:
+        specifier: ^18.0.10
+        version: 18.0.10
+      ioredis:
+        specifier: ^6.1.1
+        version: 6.1.1
+      kafkajs:
+        specifier: ^2.2.4
+        version: 2.2.4
+      mongoose:
+        specifier: ^9.13.1
+        version: 9.13.1
 
   apps/workers:
     dependencies:
@@ -93,6 +105,9 @@ importers:
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
+      ioredis:
+        specifier: ^6.1.1
+        version: 6.1.1
       kafkajs:
         specifier: ^2.2.4
         version: 2.2.4
