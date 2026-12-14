@@ -15,12 +15,27 @@ x-app-common: &app-common
 x-common-env: &common-env
   NODE_ENV: ${NODE_ENV:-production}
   MONGODB_URI: ${MONGODB_URI:-mongodb://host.docker.internal:27017/notification_system}
+  ##
   REDIS_URL: redis://redis:6379
   KAFKA_BROKERS: kafka:29092
 
 services:
   # Infrastructure services: Redis and Kafka (KRaft mode)
   # Note: MongoDB runs externally on the host machine (host.docker.internal:27017)
+    # Optional: Uncomment this service to run MongoDB inside Docker instead of host machine.
+  # Also switch MONGODB_URI in x-common-env, depends_on in x-app-common, and mongo_data under volumes.
+  # mongodb:
+  #   image: mongo:7
+  #   container_name: notification-mongodb
+  #   ports:
+  #     - '27017:27017'
+  #   healthcheck:
+  #     test: ['CMD', 'mongosh', '--eval', "db.adminCommand('ping')"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #   volumes:
+  #     - mongo_data:/data/db
   redis:
     image: redis:7-alpine
     container_name: notification-redis
@@ -128,3 +143,5 @@ services:
 
 volumes:
   kafka_data:
+# Uncomment when using the containerized `mongodb` service above
+  # mongo_data
