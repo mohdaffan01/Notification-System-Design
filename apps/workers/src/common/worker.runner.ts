@@ -1,4 +1,5 @@
 import {
+  createLogger,
   getChannelPriorityTopic,
   NOTIFICATION_PRIORITIES,
   NOTIFICATION_STATUSES,
@@ -15,6 +16,8 @@ import { NotificationHistoryModel } from '../models/notification-history.model.j
 import { NotificationModel } from '../models/notification.model.js';
 import { parseChannelJob } from './job.schema.js';
 import { checkUserRateLimit, waitForChannelRateSlot } from './rate-limiter.js';
+
+const logger = createLogger('workers');
 
 export interface StartChannelWorkerOptions {
   workerName: string;
@@ -197,9 +200,14 @@ export async function startChannelWorker(
           errorReason: skipReason,
         });
 
-        console.warn(
-          `[${workerName}:${priority}] ${skipReason} (notificationId=${job.notificationId})`,
-        );
+        logger.warn('Notification skipped by user rate limit', {
+          workerName,
+          priority,
+          channel,
+          notificationId: job.notificationId,
+          eventId: job.eventId,
+          reason: skipReason,
+        });
         return;
       }
 
@@ -246,9 +254,14 @@ export async function startChannelWorker(
             providerResponse,
           });
 
-          console.log(
-            `[${workerName}:${priority}] Delivered ${channel} (eventId=${job.eventId}, notificationId=${job.notificationId}, attempt=${attempt})`,
-          );
+          logger.info('Notification delivered', {
+            workerName,
+            priority,
+            channel,
+            eventId: job.eventId,
+            notificationId: job.notificationId,
+            attempt,
+          });
           return;
         } catch (error) {
           const errorReason =
@@ -263,9 +276,18 @@ export async function startChannelWorker(
             // Exponential backoff: 2^retryCount * baseDelayMs (2s -> 4s -> 8s)
             const backoffMs = Math.pow(2, retryCount) * env.retryBaseDelayMs;
 
-            console.warn(
-              `[${workerName}:${priority}] Attempt ${attempt} failed, retrying (${retryCount}/${env.maxRetries}) in ${backoffMs}ms (notificationId=${job.notificationId}): ${errorReason}`,
-            );
+            logger.warn('Delivery failed, scheduling retry', {
+              workerName,
+              priority,
+              channel,
+              notificationId: job.notificationId,
+              eventId: job.eventId,
+              attempt,
+              retryCount,
+              maxRetries: env.maxRetries,
+              backoffMs,
+              error: errorReason,
+            });
 
             await NotificationModel.findByIdAndUpdate(job.notificationId, {
               status: NOTIFICATION_STATUSES.RETRYING,
@@ -287,10 +309,15 @@ export async function startChannelWorker(
             continue;
           }
 
-          console.error(
-            `[${workerName}:${priority}] Exhausted ${env.maxRetries} retries, moving to DLQ (eventId=${job.eventId}, notificationId=${job.notificationId}):`,
-            error,
-          );
+          logger.error('Retries exhausted, publishing to DLQ', {
+            workerName,
+            priority,
+            channel,
+            eventId: job.eventId,
+            notificationId: job.notificationId,
+            retryCount,
+            error: errorReason,
+          });
 
           await NotificationModel.findByIdAndUpdate(job.notificationId, {
             status: NOTIFICATION_STATUSES.DLQ,

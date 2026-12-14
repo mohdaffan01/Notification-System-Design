@@ -23,13 +23,31 @@ export const options = {
   },
 };
 
-export default function () {
+export function setup() {
+  if (__ENV.USER_ID) {
+    return { userId: __ENV.USER_ID };
+  }
+
+  const res = http.post(
+    `${BASE_URL}/api/users`,
+    JSON.stringify({
+      name: 'k6 Stress User',
+      email: `k6-stress-${Date.now()}@dns.local`,
+    }),
+    { headers: { 'Content-Type': 'application/json' } },
+  );
+
+  const createdId = res.json('data.user._id');
+  return { userId: createdId || '6b17da32d8d7ff59d60b00b5' };
+}
+
+export default function (data) {
   const eventType = EVENT_TYPES[Math.floor(Math.random() * EVENT_TYPES.length)];
 
   const payload = JSON.stringify({
     type: eventType,
     payload: {
-      userId: `stress-user-${__VU}-${__ITER}`,
+      userId: data.userId,
       source: 'k6-stress-test',
     },
   });
@@ -43,4 +61,9 @@ export default function () {
   });
 
   sleep(0.1);
+}
+
+export function teardown() {
+  const lagRes = http.get(`${BASE_URL}/api/notifications/lag`);
+  console.log('Kafka Consumer Lag:', lagRes.body);
 }

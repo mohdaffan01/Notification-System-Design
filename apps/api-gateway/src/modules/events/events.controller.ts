@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
+import { createLogger } from '@notification-system/shared';
 import { publishNotificationEvent } from '../../config/kafka.js';
 import { publishEventSchema } from './events.schema.js';
+
+const logger = createLogger('api-gateway');
 
 export async function publishEventHandler(
   req: Request,
@@ -19,6 +22,12 @@ export async function publishEventHandler(
     };
 
     await publishNotificationEvent(event);
+
+    logger.info('Event published', {
+      eventId: event.eventId,
+      eventType: event.type,
+      userId: event.payload.userId,
+    });
 
     res.status(202).json({
       success: true,

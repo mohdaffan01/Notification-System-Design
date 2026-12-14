@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import {
+  createLogger,
   EVENT_TYPES,
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CHANNELS,
@@ -16,6 +17,7 @@ import { NotificationModel } from '../models/notification.model.js';
 import { UserModel } from '../models/user.model.js';
 
 const DIGEST_KEY_PREFIX = 'digest:pending:';
+const logger = createLogger('scheduler');
 
 async function scanDigestKeys(): Promise<string[]> {
   const keys: string[] = [];
@@ -49,13 +51,13 @@ async function drainDigestList(key: string): Promise<DigestPendingItem[]> {
         parsed.push(item);
       }
     } catch {
-      console.warn(`[Scheduler Digest] Skipping malformed item in ${key}`);
+      logger.warn('Skipping malformed digest item', { key });
     }
   }
   return parsed;
 }
 
-function buildDigestSummary(
+export function buildDigestSummary(
   userName: string,
   items: DigestPendingItem[],
 ): { title: string; body: string } {
@@ -106,9 +108,7 @@ export async function flushPendingDigests(): Promise<number> {
 
     const user = await UserModel.findById(userId).lean();
     if (!user || !user.email) {
-      console.warn(
-        `[Scheduler Digest] Skipping digest for missing user/email: ${userId}`,
-      );
+      logger.warn('Skipping digest for missing user or email', { userId });
       continue;
     }
 
@@ -151,9 +151,12 @@ export async function flushPendingDigests(): Promise<number> {
     await publishDigestJob(userId, job);
     flushedCount += 1;
 
-    console.log(
-      `[Scheduler Digest] Flushed ${items.length} items into 1 digest email for user ${userId} (notificationId=${String(notification._id)})`,
-    );
+    logger.info('Flushed digest email job', {
+      userId,
+      itemCount: items.length,
+      notificationId: String(notification._id),
+      eventId,
+    });
   }
 
   return flushedCount;

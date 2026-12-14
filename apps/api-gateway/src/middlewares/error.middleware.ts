@@ -1,5 +1,8 @@
 import type { NextFunction, Request, Response } from 'express';
+import { createLogger } from '@notification-system/shared';
 import { ZodError } from 'zod';
+
+const logger = createLogger('api-gateway');
 
 export class AppError extends Error {
   public readonly statusCode: number;
@@ -29,7 +32,7 @@ export function errorMiddleware(
   const statusCode = err instanceof AppError ? err.statusCode : 500;
   const message = err.message || 'Internal Server Error';
 
-  console.error(`[Error] ${statusCode}: ${message}`);
+  logger.error('Request failed', { statusCode, error: message });
 
   res.status(statusCode).json({
     success: false,

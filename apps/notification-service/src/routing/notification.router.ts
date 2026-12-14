@@ -14,6 +14,7 @@ import {
   NOTIFICATION_PRIORITIES,
   NOTIFICATION_STATUSES,
   NOTIFICATION_CHANNELS,
+  createLogger,
   getChannelPriorityTopic,
   type NotificationPriority,
   type ChannelJob,
@@ -32,6 +33,8 @@ import {
 import { pushPendingDigestItem } from '../services/digest.service.js';
 import type { ValidatedNotificationEvent } from './event.schema.js';
 import { NotificationHistoryModel } from '../models/notification-history.model.js';
+
+const logger = createLogger('notification-service');
 
 function resolveCandidateChannels(
   eventType: EventType,
@@ -171,9 +174,12 @@ export async function routeNotificationEvent(
       throw error;
     }
 
-    console.log(
-      `[Router] Skipped ${event.type} for user ${String(user._id)}: ${decision.skipReason ?? 'Preference filter'}`,
-    );
+    logger.info('Event skipped by preference filter', {
+      eventId: event.eventId,
+      eventType: event.type,
+      userId: String(user._id),
+      reason: decision.skipReason ?? 'Preference filter',
+    });
     return;
   }
 
@@ -193,9 +199,11 @@ export async function routeNotificationEvent(
     });
 
     if (buffered) {
-      console.log(
-        `[Router] Buffered ${event.type} into digest:pending:${String(user._id)}`,
-      );
+      logger.info('Buffered low-priority event for digest', {
+        eventId: event.eventId,
+        eventType: event.type,
+        userId: String(user._id),
+      });
       return;
     }
   }
@@ -247,9 +255,17 @@ export async function routeNotificationEvent(
       const targetTopic = getChannelPriorityTopic(channel, priority);
       await publishToTopic(targetTopic, String(user._id), job);
 
-      console.log(
-        `[Router] Routed ${event.type} (${category}, priority=${priority}, online=${online}) -> ${targetTopic} for user ${String(user._id)}`,
-      );
+      logger.info('Routed notification job', {
+        eventId: event.eventId,
+        notificationId: String(notification._id),
+        eventType: event.type,
+        category,
+        channel,
+        priority,
+        online,
+        topic: targetTopic,
+        userId: String(user._id),
+      });
     } catch (error: unknown) {
       if (
         typeof error === 'object' &&
@@ -257,9 +273,10 @@ export async function routeNotificationEvent(
         'code' in error &&
         (error as { code: unknown }).code === 11000
       ) {
-        console.warn(
-          `[Router] Duplicate event skipped: eventId=${event.eventId}, channel=${channel}`,
-        );
+        logger.warn('Duplicate event skipped', {
+          eventId: event.eventId,
+          channel,
+        });
         continue;
       }
       throw error;

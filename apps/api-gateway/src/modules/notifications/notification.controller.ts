@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { getKafkaConsumerLag } from '../../config/kafka.js';
 import { userIdParamSchema } from '../users/user.schema.js';
 import {
   getNotificationStats,
@@ -61,6 +62,24 @@ export async function getNotificationStatsHandler(
       success: true,
       message: 'Notification delivery statistics retrieved',
       data: stats,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getKafkaLagHandler(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const report = await getKafkaConsumerLag();
+
+    res.status(200).json({
+      success: true,
+      message: 'Kafka consumer lag retrieved',
+      data: report,
     });
   } catch (err) {
     next(err);
