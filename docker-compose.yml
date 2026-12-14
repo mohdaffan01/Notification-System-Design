@@ -10,6 +10,9 @@ x-app-common: &app-common
       condition: service_healthy
     kafka:
       condition: service_healthy
+       # Uncomment if running MongoDB inside Docker (see commented `mongodb` service below)
+    # mongodb:
+    #   condition: service_healthy
   restart: unless-stopped
 
 x-common-env: &common-env
