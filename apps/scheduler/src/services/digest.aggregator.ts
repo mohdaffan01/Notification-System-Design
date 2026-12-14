@@ -74,7 +74,7 @@ function buildDigestSummary(
     .join('\n');
 
   const count = items.length;
-  const title = `Your NotifyX Digest (${count} ${count === 1 ? 'update' : 'updates'})`;
+  const title = `Your DNS Digest (${count} ${count === 1 ? 'update' : 'updates'})`;
   const body = `Hi ${userName},\n\nYou have ${count} buffered low-priority updates:\n\nSummary by category:\n${groupSummary}\n\nDetails:\n${itemLines}`;
 
   return { title, body };

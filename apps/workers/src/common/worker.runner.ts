@@ -103,7 +103,7 @@ export async function startChannelWorker(
       if (low) safePause(low.consumer, low.topic);
     }
   };
-
+  //take 
   const resumeLowerPriorities = (priority: NotificationPriority): void => {
     if (priority === NOTIFICATION_PRIORITIES.HIGH && activeHighCount === 0) {
       const med = consumers.get(NOTIFICATION_PRIORITIES.MEDIUM);
@@ -257,7 +257,7 @@ export async function startChannelWorker(
             provider: channel.toLowerCase(),
             error: errorReason,
           };
-
+          //Retry only if max retry limit is not reached yet
           if (retryCount < env.maxRetries) {
             retryCount += 1;
             // Exponential backoff: 2^retryCount * baseDelayMs (2s -> 4s -> 8s)
@@ -307,7 +307,8 @@ export async function startChannelWorker(
             providerResponse: failedResponse,
             errorReason,
           });
-
+          
+          //Move job to Dead Letter Queue after all retries fail, then stop processing it
           await publishToWorkerDlq({ ...job, retryCount }, errorReason);
           return;
         }
@@ -320,7 +321,7 @@ export async function startChannelWorker(
     }
   };
 
-  for (const priority of priorities) {
+  for (const priority of priorities) {//this will run for high,medium,low 
     const topic = getChannelPriorityTopic(channel, priority);
     const groupId = `${groupIdPrefix}-${priority.toLowerCase()}-group`;
     const consumer = createKafkaConsumer(groupId);
@@ -330,7 +331,7 @@ export async function startChannelWorker(
     await consumer.connect();
     await consumer.subscribe({ topic, fromBeginning: false });
 
-    await consumer.run({
+    await consumer.run({ 
       eachMessage: async ({ partition, message }) => {
         const rawValue = message.value?.toString() ?? '';
         if (!rawValue) {
@@ -340,7 +341,7 @@ export async function startChannelWorker(
           return;
         }
 
-        await waitForHigherPriority(priority);
+        await waitForHigherPriority(priority);//if job is MEDIUM/LOW and HIGH job is running  then wait for 50ms
 
         if (priority === NOTIFICATION_PRIORITIES.HIGH) activeHighCount += 1;
         if (priority === NOTIFICATION_PRIORITIES.MEDIUM) activeMediumCount += 1;

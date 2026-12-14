@@ -1,6 +1,6 @@
 # Load Tests (`tests/load`)
 
-[k6](https://k6.io/) performance, load, and stress tests for NotifyX.
+[k6](https://k6.io/) performance, load, and stress tests for DNS.
 
 ## Scripts
 

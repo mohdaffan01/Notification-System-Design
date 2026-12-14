@@ -15,14 +15,14 @@ export interface UserRateLimitResult {
   limit: number;
   bypassed: boolean;
 }
-
+//per channel limit in a second (Throughput control)
 const CHANNEL_PER_SECOND_LIMITS: Record<NotificationChannel, number> = {
-  [NOTIFICATION_CHANNELS.EMAIL]: env.emailRateLimitPerSec,
-  [NOTIFICATION_CHANNELS.SMS]: env.smsRateLimitPerSec,
-  [NOTIFICATION_CHANNELS.IN_APP]: env.inAppRateLimitPerSec,
+  [NOTIFICATION_CHANNELS.EMAIL]: env.emailRateLimitPerSec, //8 msg/sec
+  [NOTIFICATION_CHANNELS.SMS]: env.smsRateLimitPerSec, // 5 msg/sec
+  [NOTIFICATION_CHANNELS.IN_APP]: env.inAppRateLimitPerSec, // 50 msg/sec
 };
 
-const USER_HOURLY_LIMITS: Record<NotificationChannel, number> = {
+const USER_HOURLY_LIMITS: Record<NotificationChannel, number> = {//per user limit in an hour
   [NOTIFICATION_CHANNELS.EMAIL]: env.emailUserRateLimitPerHour,
   [NOTIFICATION_CHANNELS.SMS]: env.smsUserRateLimitPerHour,
   [NOTIFICATION_CHANNELS.IN_APP]: env.inAppUserRateLimitPerHour,

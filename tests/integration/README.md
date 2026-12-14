@@ -1,6 +1,6 @@
 # Integration Tests (`tests/integration`)
 
-End-to-end HTTP integration tests for NotifyX using Node's built-in test runner (`node:test`) and `fetch`.
+End-to-end HTTP integration tests for DNS using Node's built-in test runner (`node:test`) and `fetch`.
 
 ## Prerequisites
 

@@ -1,3 +1,23 @@
+x-app-common: &app-common
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: dns-backend:latest
+  extra_hosts:
+    - 'host.docker.internal:host-gateway'
+  depends_on:
+    redis:
+      condition: service_healthy
+    kafka:
+      condition: service_healthy
+  restart: unless-stopped
+
+x-common-env: &common-env
+  NODE_ENV: ${NODE_ENV:-production}
+  MONGODB_URI: ${MONGODB_URI:-mongodb://host.docker.internal:27017/notification_system}
+  REDIS_URL: redis://redis:6379
+  KAFKA_BROKERS: kafka:29092
+
 services:
   # Infrastructure services: Redis and Kafka (KRaft mode)
   # Note: MongoDB runs externally on the host machine (host.docker.internal:27017)
@@ -43,54 +63,68 @@ services:
     volumes:
       - kafka_data:/var/lib/kafka/data
 
-  # Application services (up to Phase 5)
+  # Application services (Phase 10: full stack)
   api-gateway:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    <<: *app-common
     container_name: notification-api-gateway
     command: ['node', 'apps/api-gateway/dist/server.js']
     ports:
       - '3000:3000'
     environment:
-      NODE_ENV: development
+      <<: *common-env
       PORT: 3000
-      MONGODB_URI: mongodb://host.docker.internal:27017/notification_system
-      REDIS_URL: redis://redis:6379
-      KAFKA_BROKERS: kafka:29092
-      KAFKA_CLIENT_ID: api-gateway
+      KAFKA_CLIENT_ID: ${KAFKA_CLIENT_ID:-api-gateway}
       KAFKA_NOTIFICATION_TOPIC: notification-events
-    extra_hosts:
-      - 'host.docker.internal:host-gateway'
-    depends_on:
-      redis:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   notification-service:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    <<: *app-common
     container_name: notification-service
     command: ['node', 'apps/notification-service/dist/index.js']
     environment:
-      NODE_ENV: development
-      MONGODB_URI: mongodb://host.docker.internal:27017/notification_system
-      REDIS_URL: redis://redis:6379
-      KAFKA_BROKERS: kafka:29092
-      KAFKA_NOTIFICATION_CLIENT_ID: notification-service
-      KAFKA_NOTIFICATION_GROUP_ID: notification-router-group
+      <<: *common-env
+      KAFKA_NOTIFICATION_CLIENT_ID: ${KAFKA_NOTIFICATION_CLIENT_ID:-notification-service}
+      KAFKA_NOTIFICATION_GROUP_ID: ${KAFKA_NOTIFICATION_GROUP_ID:-notification-router-group}
       KAFKA_NOTIFICATION_TOPIC: notification-events
-    extra_hosts:
-      - 'host.docker.internal:host-gateway'
-    depends_on:
-      redis:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-    restart: unless-stopped
+
+  workers:
+    <<: *app-common
+    container_name: notification-workers
+    command: ['node', 'apps/workers/dist/index.js']
+    environment:
+      <<: *common-env
+      KAFKA_WORKERS_CLIENT_ID: ${KAFKA_WORKERS_CLIENT_ID:-notification-workers}
+      EMAIL_MODE: ${EMAIL_MODE:-mock}
+      WORKER_DELIVERY_TIMEOUT_MS: ${WORKER_DELIVERY_TIMEOUT_MS:-5000}
+      WORKER_MAX_RETRIES: ${WORKER_MAX_RETRIES:-3}
+      WORKER_RETRY_BASE_DELAY_MS: ${WORKER_RETRY_BASE_DELAY_MS:-1000}
+      EMAIL_RATE_LIMIT_PER_SEC: ${EMAIL_RATE_LIMIT_PER_SEC:-8}
+      SMS_RATE_LIMIT_PER_SEC: ${SMS_RATE_LIMIT_PER_SEC:-5}
+      INAPP_RATE_LIMIT_PER_SEC: ${INAPP_RATE_LIMIT_PER_SEC:-50}
+      EMAIL_USER_RATE_LIMIT_PER_HOUR: ${EMAIL_USER_RATE_LIMIT_PER_HOUR:-20}
+      SMS_USER_RATE_LIMIT_PER_HOUR: ${SMS_USER_RATE_LIMIT_PER_HOUR:-5}
+      INAPP_USER_RATE_LIMIT_PER_HOUR: ${INAPP_USER_RATE_LIMIT_PER_HOUR:-50}
+      SIMULATE_SMS_FAIL: ${SIMULATE_SMS_FAIL:-false}
+
+  scheduler:
+    <<: *app-common
+    container_name: notification-scheduler
+    command: ['node', 'apps/scheduler/dist/index.js']
+    environment:
+      <<: *common-env
+      KAFKA_SCHEDULER_CLIENT_ID: ${KAFKA_SCHEDULER_CLIENT_ID:-notification-scheduler}
+      DIGEST_INTERVAL_MS: ${DIGEST_INTERVAL_MS:-30000}
 
 volumes:
   kafka_data:

@@ -4,5 +4,10 @@ node_modules
 .git
 .env
 *.log
+*.md
 docs
 .agents
+.postman
+postman
+tests
+infrastructure

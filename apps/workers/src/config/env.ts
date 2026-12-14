@@ -43,7 +43,7 @@ export const env: WorkerEnv = {
   smtpPort: Number(process.env.SMTP_PORT ?? 587),
   smtpUser: process.env.SMTP_USER ?? '',
   smtpPass: process.env.SMTP_PASS ?? '',
-  smtpFrom: process.env.SMTP_FROM ?? 'NotifyX <no-reply@notifyx.local>',
+  smtpFrom: process.env.SMTP_FROM ?? 'DNS <no-reply@dns.local>',
   deliveryTimeoutMs: Number(process.env.WORKER_DELIVERY_TIMEOUT_MS ?? 5000),
   maxRetries: Number(process.env.WORKER_MAX_RETRIES ?? 3),
   retryBaseDelayMs: Number(process.env.WORKER_RETRY_BASE_DELAY_MS ?? 1000),

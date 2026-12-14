@@ -88,7 +88,7 @@ function buildContent(event: ValidatedNotificationEvent): {
       };
     case EVENT_TYPES.USER_REGISTERED:
       return {
-        title: 'Welcome to NotifyX',
+        title: 'Welcome to DNS',
         body: 'Your account has been created successfully.',
         priority: NOTIFICATION_PRIORITIES.MEDIUM,
       };
