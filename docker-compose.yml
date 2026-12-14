@@ -17,8 +17,9 @@ x-app-common: &app-common
 
 x-common-env: &common-env
   NODE_ENV: ${NODE_ENV:-production}
+  # Default uses MongoDB running on host machine; comment this and uncomment the line below for containerized MongoDB
   MONGODB_URI: ${MONGODB_URI:-mongodb://host.docker.internal:27017/notification_system}
-  ##
+  ### MONGODB_URI: mongodb://mongodb:27017/notification_system
   REDIS_URL: redis://redis:6379
   KAFKA_BROKERS: kafka:29092
 
