@@ -32,5 +32,29 @@ export const channelJobSchema = z.object({
 
 export function parseChannelJob(raw: string): ChannelJob {
   const parsedJson: unknown = JSON.parse(raw);
-  return channelJobSchema.parse(parsedJson);
+  return channelJobSchema.parse(parsedJson);//always data comes in string form from kafka so we convert it into json
 }
+
+/**
+ * ex : - suppose it is 
+ * 
+ * const badFieldRaw = JSON.stringify({
+  notificationId: '675a1234abcd5678ef901234',
+  eventId: 'evt_98765',
+  userId: '675a0000abcd1111ef222233',
+  category: 'TRANSACTIONAL',
+  channel: 'WHATSAPP', // ❌ Allowed only - EMAIL, SMS, IN_APP hai
+  priority: 'HIGH',
+  recipient: '',       // ❌ Empty string not allowed (min(1))
+  title: 'Hello',
+  body: 'Test',
+  retryCount: -1,      // ❌ Negative integer (min(0))
+});
+
+try {
+  parseChannelJob(badFieldRaw);
+} catch (err) {
+  // ZodError throws -> and tell exactly what field is wrong
+  console.error('Validation failed:', err);
+}
+ */
