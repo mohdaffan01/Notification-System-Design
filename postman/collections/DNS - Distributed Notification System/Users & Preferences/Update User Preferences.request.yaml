@@ -1,0 +1,19 @@
+$kind: http-request
+url: "{{baseUrl}}/api/users/{{userId}}/preferences"
+method: PATCH
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "smsEnabled": true,
+      "digestEnabled": false,
+      "preferredTime": {
+        "enabled": true,
+        "startTime": "09:00",
+        "endTime": "21:00",
+        "timezone": "Asia/Kolkata"
+      }
+    }
+order: 4000

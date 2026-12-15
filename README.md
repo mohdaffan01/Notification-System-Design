@@ -31,6 +31,7 @@
 - [Getting Started](#getting-started)
 - [Environment Variables](#environment-variables)
 - [API Reference](#api-reference)
+- [Test APIs (Postman)](#test-apis-postman)
 - [Kafka Topics & Priority Routing](#kafka-topics--priority-routing)
 - [Testing & Quality Checks](#testing--quality-checks)
 - [Contributing](#contributing)
@@ -310,6 +311,19 @@ curl -X POST http://localhost:3000/api/events \
 curl "http://localhost:3000/api/users/<USER_ID>/notifications?page=1&limit=10"
 curl http://localhost:3000/api/notifications/stats
 ```
+
+---
+
+## Test APIs (Postman)
+
+A ready-to-use Postman collection with all 15 endpoints is included at [`postman/dns-api.postman_collection.json`](postman/dns-api.postman_collection.json).
+
+### How to Import & Run in Postman
+
+1. Open Postman → click **Import** (or **Collections** → **Import** tab).
+2. Select [`postman/dns-api.postman_collection.json`](postman/dns-api.postman_collection.json).
+3. `baseUrl` is pre-configured as `http://localhost:3000`. Run **Health Check** to verify the server.
+4. Run **Create User** → copy the returned `_id` into the collection's **Variables** tab as `userId` (save with `Ctrl+S`), then test **Events** and **Notifications & Monitoring** (copy a notification `_id` into `notificationId` when testing **Get Notification by ID**).
 
 ---
 

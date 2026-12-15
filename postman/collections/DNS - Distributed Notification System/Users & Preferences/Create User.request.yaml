@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{baseUrl}}/api/users"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Alice",
+      "email": "alice@example.com",
+      "phone": "+14155552671"
+    }
+order: 1000

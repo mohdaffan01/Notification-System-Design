@@ -1,0 +1,16 @@
+$kind: http-request
+url: "{{baseUrl}}/api/events"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "type": "PROMOTIONAL_OFFER",
+      "payload": {
+        "userId": "{{userId}}",
+        "campaign": "weekend-sale"
+      }
+    }
+order: 3000

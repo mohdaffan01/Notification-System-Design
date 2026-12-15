@@ -1,0 +1,17 @@
+$kind: http-request
+url: "{{baseUrl}}/api/events"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "type": "ORDER_PLACED",
+      "payload": {
+        "userId": "{{userId}}",
+        "orderId": "ORD-10042",
+        "amount": 149.99
+      }
+    }
+order: 1000
