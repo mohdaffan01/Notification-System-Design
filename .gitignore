@@ -28,6 +28,6 @@ Thumbs.db
 coverage/
 
 # Local Docs & AI Agent Instructions
-/docs/
+/docs1/
 /.agents/
 /AGENTS.md
