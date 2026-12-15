@@ -1,0 +1,16 @@
+$kind: http-request
+name: Publish Promotional Offer (LOW)
+method: POST
+url: "{{baseUrl}}/api/events"
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |
+    {
+      "type": "PROMOTIONAL_OFFER",
+      "payload": {
+        "userId": "{{userId}}",
+        "campaign": "weekend-sale"
+      }
+    }

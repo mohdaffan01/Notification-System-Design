@@ -1,0 +1,4 @@
+$kind: http-request
+name: Get Delivery Stats
+method: GET
+url: "{{baseUrl}}/api/notifications/stats"

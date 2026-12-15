@@ -1,0 +1,4 @@
+$kind: http-request
+name: Get User Notifications
+method: GET
+url: "{{baseUrl}}/api/users/{{userId}}/notifications?page=1&limit=20"
