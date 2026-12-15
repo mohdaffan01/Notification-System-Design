@@ -24,7 +24,7 @@
 ## Table of Contents
 
 - [Key Features](#key-features)
-- [System Architecture](#system-architecture)
+- [System Architecture](docs1/hld.png)
 - [Tech Stack](#tech-stack)
 - [Monorepo Structure](#monorepo-structure)
 - [Prerequisites](#prerequisites)
@@ -52,54 +52,6 @@
 
 ---
 
-## System Architecture
-
-```text
-┌───────────────────────────┐
-│  Client App / E-Commerce  │
-└─────────────┬─────────────┘
-              │  POST /api/events
-              ▼
-┌───────────────────────────┐
-│   API Gateway (Express)   │  ── Zod validation + UUID eventId -> 202 Accepted
-└─────────────┬─────────────┘
-              │  Publish (key: userId)
-              ▼
-┌───────────────────────────┐
-│ Kafka: notification-events│
-└─────────────┬─────────────┘
-              │  Consume
-              ▼
-┌───────────────────────────┐       ┌──────────────────────────────────┐
-│   Notification Service    │◄─────►│ MongoDB (users, preferences,     │
-│    (Router Consumer)      │       │ notifications, history)          │
-└──────┬──────────────┬─────┘       └──────────────────────────────────┘
-       │              │
-       │              └────────────►┌──────────────────────────────────┐
-       │                            │ Redis (user:online:{userId} TTL) │
-       │                            └──────────────────────────────────┘
-       │
-       ├──► Malformed / Unroutable ──► Kafka: notification-dlq
-       │
-       │  Route by Channel & Priority (HIGH / MEDIUM / LOW)
-       ├──────────────────────────┬──────────────────────────┐
-       ▼                          ▼                          ▼
-┌───────────────────┐    ┌───────────────────┐    ┌───────────────────┐
-│ Kafka:            │    │ Kafka:            │    │ Kafka:            │
-│ notification-     │    │ notification-     │    │ notification-     │
-│ email-{high|med|  │    │ sms-{high|med|    │    │ inapp-{high|med|  │
-│ low}              │    │ low}              │    │ low}              │
-└─────────┬─────────┘    └─────────┬─────────┘    └─────────┬─────────┘
-          ▼                        ▼                        ▼
-┌───────────────────┐    ┌───────────────────┐    ┌───────────────────┐
-│   Email Worker    │    │    SMS Worker     │    │   In-App Worker   │
-│ (Nodemailer/Mock) │    │   (Simulated)     │    │  (MongoDB Read)   │
-└─────────┬─────────┘    └─────────┬─────────┘    └─────────┬─────────┘
-          └────────────────────────┼────────────────────────┘
-                                   ▼
-                Update MongoDB: PROCESSING -> SENT / FAILED
-                Append audit entry to notification_history
-```
 
 ### Services Overview
 
@@ -141,8 +93,8 @@
 │   └── shared/                   # Shared types, constants, Kafka topic & Redis key helpers
 ├── tests/
 │   └── integration/              # Node built-in HTTP integration tests
-├── Dockerfile                    # Multi-service container build
-├── docker-compose.yml            # Kafka (KRaft), Redis, API Gateway & Notification Service
+├── Dockerfile                    # Multi-stage production build for shared + all 4 services
+├── docker-compose.yml            # Full stack: Kafka (KRaft), Redis, API Gateway, Router, Workers & Scheduler
 ├── eslint.config.mjs             # Root ESLint configuration
 ├── package.json                  # Workspace scripts & shared devDependencies
 ├── pnpm-workspace.yaml           # pnpm monorepo definition
@@ -155,8 +107,8 @@
 
 - **Node.js** `>= 22`
 - **pnpm** `10.x` (`corepack enable && corepack prepare pnpm@10.0.0 --activate`)
-- **Docker & Docker Compose** (for Kafka in KRaft mode and Redis)
-- **MongoDB** running locally on `localhost:27017` (note: `docker-compose.yml` expects MongoDB on the host via `host.docker.internal:27017`)
+- **Docker & Docker Compose** (runs Kafka in KRaft mode, Redis, and all 4 backend services)
+- **MongoDB** running locally on `localhost:27017` (by default, `docker-compose.yml` connects to host MongoDB via `host.docker.internal:27017`; optional commented `mongodb` service blocks are also included in `docker-compose.yml` if you prefer running MongoDB inside Docker)
 
 ---
 
@@ -190,47 +142,65 @@ pnpm --filter @notification-system/shared build
 
 ### 4. Start Infrastructure & Services
 
-**Option A — Run Infrastructure in Docker, Apps Locally (Recommended for Development):**
+**Option A — Run Full Stack in Docker Compose (Recommended):**
+
+The multi-stage `Dockerfile` builds a single minimal production image (`dns-backend:latest`) shared across all 4 backend services (`api-gateway`, `notification-service`, `workers`, and `scheduler`):
 
 ```bash
-# Start Redis and Kafka (KRaft)
-docker compose up -d redis kafka
-
-# Run services in watch mode (separate terminals or parallel)
-pnpm --filter @notification-system/api-gateway dev
-pnpm --filter @notification-system/notification-service dev
-pnpm --filter @notification-system/workers dev
+# Build and start Redis, Kafka (KRaft), and all 4 backend services
+docker compose up --build -d
 ```
 
-Or launch all workspace dev watchers together:
+Check container status and live structured JSON logs:
 
 ```bash
+docker compose ps
+docker compose logs -f api-gateway notification-service workers scheduler
+```
+
+> **MongoDB Note:** Containers connect to host MongoDB via `DOCKER_MONGODB_URI` (defaulting to `mongodb://host.docker.internal:27017/notification_system`) so a `localhost:27017` value in your local `.env` does not break containerized services. To run MongoDB inside Docker instead, uncomment the 4 `mongodb` blocks in `docker-compose.yml`.
+
+Useful Docker commands:
+
+```bash
+docker compose down      # Stop containers (preserves kafka_data volume)
+docker compose down -v   # Stop containers and wipe Kafka topics/offsets for a fresh reset
+```
+
+**Option B — Run Infrastructure in Docker, Apps Locally (Development Watch Mode):**
+
+```bash
+# 1. Start Redis and Kafka (KRaft) in Docker
+docker compose up -d redis kafka
+
+# 2. Run all services in watch mode (or start them individually)
 pnpm dev
 ```
 
-**Option B — Run Docker Compose Stack + Local Workers:**
-
-> Note: `docker-compose.yml` currently runs `redis`, `kafka`, `api-gateway`, and `notification-service`. Start `apps/workers` locally so channel jobs are consumed.
+Or run individual workspaces in separate terminals:
 
 ```bash
-docker compose up -d --build
+pnpm --filter @notification-system/api-gateway dev
+pnpm --filter @notification-system/notification-service dev
 pnpm --filter @notification-system/workers dev
+pnpm --filter @notification-system/scheduler dev
 ```
 
-### 5. Verify Health
+### 5. Verify Health & Kafka Lag
 
 ```bash
 curl http://localhost:3000/api/health
+curl http://localhost:3000/api/notifications/lag
 ```
 
-Expected response:
+Expected health response:
 
 ```json
 {
   "success": true,
   "status": "ok",
   "database": "connected",
-  "timestamp": "2026-12-11T18:00:00.000Z"
+  "timestamp": "2026-12-15T12:00:00.000Z"
 }
 ```
 
@@ -279,6 +249,7 @@ All endpoints are prefixed with `/api` and return a consistent JSON envelope (`{
 | `POST`  | `/api/users/:id/offline`       | Remove user online presence key from Redis                                   |
 | `GET`   | `/api/users/:id/status`        | Check user's current online/offline status                                   |
 | `GET`   | `/api/notifications/stats`     | Aggregated delivery counts by status, channel, and priority                  |
+| `GET`   | `/api/notifications/lag`       | Live Kafka consumer-group lag across router and all 9 worker priority queues |
 | `GET`   | `/api/notifications/:id`       | Get a single notification with its `notification_history` audit trail        |
 | `GET`   | `/api/users/:id/notifications` | Paginated user notifications (`?status=&channel=&priority=&page=1&limit=20`) |
 
@@ -375,12 +346,17 @@ pnpm format:check  # Prettier formatting check
 pnpm build         # Compile all packages and apps
 ```
 
-### Integration Tests
+### Unit, Integration & Load Tests
 
-Uses Node's built-in test runner (`node:test`). Requires infrastructure and `api-gateway` running:
+Uses Node's built-in test runner (`node:test`) and `k6`:
 
 ```bash
-node --import tsx --test tests/integration/*.test.ts
+pnpm test              # Offline unit tests across all services (20 tests)
+pnpm test:integration  # Live HTTP integration tests (requires running stack)
+k6 run tests/load/health-smoke.js
+k6 run tests/load/events-load.js
+k6 run tests/load/priority-load.js
+k6 run tests/load/events-stress.js
 ```
 
 ---
