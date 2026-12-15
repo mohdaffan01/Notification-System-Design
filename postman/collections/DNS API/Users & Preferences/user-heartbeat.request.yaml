@@ -1,4 +1,0 @@
-$kind: http-request
-name: User Heartbeat (Mark Online)
-method: POST
-url: "{{baseUrl}}/api/users/{{userId}}/heartbeat"

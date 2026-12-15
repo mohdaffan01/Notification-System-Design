@@ -1,4 +1,0 @@
-$kind: http-request
-name: User Offline
-method: POST
-url: "{{baseUrl}}/api/users/{{userId}}/offline"

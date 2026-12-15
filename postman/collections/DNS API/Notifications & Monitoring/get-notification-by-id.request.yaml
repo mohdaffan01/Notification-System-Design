@@ -1,4 +1,0 @@
-$kind: http-request
-name: Get Notification by ID
-method: GET
-url: "{{baseUrl}}/api/notifications/{{notificationId}}"
