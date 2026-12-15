@@ -24,7 +24,7 @@
 ## Table of Contents
 
 - [Key Features](#key-features)
-- [System Architecture](docs1/hld.png)
+- [System Architecture](docs/hld.png)
 - [Tech Stack](#tech-stack)
 - [Monorepo Structure](#monorepo-structure)
 - [Prerequisites](#prerequisites)
