@@ -46,6 +46,7 @@ export async function getUserHandler(
   }
 }
 
+//mark online in redis
 export async function heartbeatHandler(
   req: Request,
   res: Response,

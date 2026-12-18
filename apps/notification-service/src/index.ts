@@ -1,5 +1,5 @@
 /**
- * Unlike api-gateway, it does not have Express or app.listen(port) — it does not accept HTTP requests on any port. It is a background service (Kafka Consumer + Router) that runs continuously in the background and listens for events from Kafka.
+ * It is a background service (Kafka Consumer + Router) that runs continuously in the background and listens for events from Kafka.
  */
 
 import { connectDatabase, disconnectDatabase } from "./config/database.js";

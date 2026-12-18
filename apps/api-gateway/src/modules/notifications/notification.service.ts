@@ -69,6 +69,7 @@ function toCountMap(buckets: CountBucket[]): Record<string, number> {
   return Object.fromEntries(buckets.map((b) => [b._id, b.count]));
 }
 
+//
 export async function getNotificationStats(): Promise<{
   total: number;
   byStatus: Record<string, number>;

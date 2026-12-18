@@ -2,5 +2,5 @@ $kind: collection
 description: End-to-end REST API collection for DNS (Health, Users, Preferences, Presence, Events, Notifications, and Kafka Lag).
 variables:
   baseUrl: http://localhost:3000
-  userId: ""
+  userId: "6b10600787601a0a6e6c4bd0"
   notificationId: ""
